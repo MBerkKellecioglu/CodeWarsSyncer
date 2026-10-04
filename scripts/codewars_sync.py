@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Optional
 from urllib.parse import quote, unquote
@@ -296,6 +297,167 @@ def save_solution(solution: dict[str, str], output_dir: Path) -> tuple[Path, boo
     return path.relative_to(output_dir), True
 
 
+def generate_solutions_readme(username: str, output_dir: Path) -> bool:
+    """Generate repository statistics without changing the file unnecessarily."""
+    solution_files = []
+    for path in output_dir.rglob("*"):
+        if not path.is_file() or path.name.lower() == "readme.md":
+            continue
+        relative_parts = path.relative_to(output_dir).parts
+        if ".git" in relative_parts:
+            continue
+        category = relative_parts[0] if len(relative_parts) > 1 else ""
+        if re.fullmatch(r"\d+-(?:kyu|dan)", category) or category in {
+            "retired",
+            "unknown-rank",
+        }:
+            solution_files.append(path)
+
+    rank_counts = Counter()
+    category_counts = Counter()
+    language_counts = Counter()
+    language_names = {
+        ".c": "C",
+        ".clj": "Clojure",
+        ".coffee": "CoffeeScript",
+        ".cpp": "C++",
+        ".cr": "Crystal",
+        ".cs": "C#",
+        ".dart": "Dart",
+        ".ex": "Elixir",
+        ".fs": "F#",
+        ".go": "Go",
+        ".hs": "Haskell",
+        ".java": "Java",
+        ".jl": "Julia",
+        ".js": "JavaScript",
+        ".kt": "Kotlin",
+        ".lua": "Lua",
+        ".php": "PHP",
+        ".pl": "Perl / Prolog",
+        ".py": "Python",
+        ".r": "R",
+        ".rb": "Ruby",
+        ".rs": "Rust",
+        ".scala": "Scala",
+        ".sh": "Shell",
+        ".sql": "SQL",
+        ".swift": "Swift",
+        ".ts": "TypeScript",
+        ".txt": "Other",
+    }
+
+    for path in solution_files:
+        category = path.relative_to(output_dir).parts[0]
+        rank_match = re.fullmatch(r"(\d+)-kyu", category)
+        if rank_match:
+            rank_counts[int(rank_match.group(1))] += 1
+        else:
+            category_counts[category] += 1
+        language_counts[language_names.get(path.suffix.lower(), path.suffix or "Other")] += 1
+
+    total_files = len(solution_files)
+    ranked_files = sum(rank_counts.values())
+    encoded_username = quote(username, safe="")
+    rank_rows = []
+    for rank in range(1, 9):
+        count = rank_counts[rank]
+        label = f"[{rank} kyu](./{rank}-kyu)" if count else f"{rank} kyu"
+        rank_rows.append(f"| {label} | {count} |")
+
+    language_rows = [
+        f"| {language} | {count} |"
+        for language, count in sorted(
+            language_counts.items(), key=lambda item: (-item[1], item[0].lower())
+        )
+    ]
+    extra_rows = [
+        f"| [{category.replace('-', ' ').title()}](./{category}) | {count} |"
+        for category, count in sorted(category_counts.items())
+    ]
+
+    lines = [
+        "# Codewars Solutions",
+        "",
+        "<p align=\"center\">",
+        f"  <a href=\"https://www.codewars.com/users/{encoded_username}\">",
+        f"    <img src=\"https://www.codewars.com/users/{encoded_username}/badges/large\" alt=\"Codewars profile badge\">",
+        "  </a>",
+        "</p>",
+        "",
+        "A collection of my accepted Codewars solutions, organized by kata rank and programming language.",
+        "",
+        "![Solutions](https://img.shields.io/badge/solutions-"
+        f"{total_files}-B1361E?style=flat-square)",
+        "![Languages](https://img.shields.io/badge/languages-"
+        f"{len(language_counts)}-1F8ACB?style=flat-square)",
+        "![Sync](https://img.shields.io/badge/sync-automatic-2EA44F?style=flat-square)",
+        "",
+        "## Progress by rank",
+        "",
+        "| Rank | Solutions |",
+        "| :--- | ---: |",
+        *rank_rows,
+        "| **Ranked total** | **" + str(ranked_files) + "** |",
+        "",
+        "## Languages",
+        "",
+        "| Language | Solutions |",
+        "| :--- | ---: |",
+        *language_rows,
+    ]
+
+    if extra_rows:
+        lines.extend(
+            [
+                "",
+                "## Other categories",
+                "",
+                "| Category | Files |",
+                "| :--- | ---: |",
+                *extra_rows,
+            ]
+        )
+
+    lines.extend(
+        [
+            "",
+            "## Repository structure",
+            "",
+            "```text",
+            "code-wars-solutions/",
+            "|-- 3-kyu/",
+            "|-- 4-kyu/",
+            "|-- 5-kyu/",
+            "|-- 6-kyu/",
+            "|-- 7-kyu/",
+            "|-- 8-kyu/",
+            "`-- README.md",
+            "```",
+            "",
+            "Each solution is stored in its rank directory with an extension matching the submission language.",
+            "",
+            "## Automatic synchronization",
+            "",
+            "This repository is maintained by [CodeWarsSyncer](https://github.com/MBerkKellecioglu/CodeWarsSyncer). The tool signs in through a local browser, downloads accepted solutions, updates these statistics, and safely pushes new changes to GitHub.",
+            "",
+            "> The tables in this README are generated automatically from the solution files. Do not edit the counts manually.",
+            "",
+        ]
+    )
+
+    content = "\n".join(lines)
+    readme_path = output_dir / "README.md"
+    try:
+        if readme_path.exists() and readme_path.read_text(encoding="utf-8") == content:
+            return False
+        with readme_path.open("w", encoding="utf-8", newline="\n") as file:
+            file.write(content)
+    except OSError as exc:
+        raise SyncError(f"Could not update the solutions README: {readme_path}") from exc
+    return True
+
+
 def process_page(
     session: requests.Session, username: str, page: int, output_dir: Path
 ) -> tuple[int, int, str]:
@@ -437,10 +599,14 @@ def main() -> int:
                 username, session, OUTPUT_DIR, completed_count
             )
 
+        readme_updated = generate_solutions_readme(username, OUTPUT_DIR)
+
         print(
             f"\n[Result] Processed {total_seen} solutions; "
             f"created {total_new} new files."
         )
+        if readme_updated:
+            print("[Result] Updated README statistics.")
         push_to_github(OUTPUT_DIR)
         return 0
     except KeyboardInterrupt:

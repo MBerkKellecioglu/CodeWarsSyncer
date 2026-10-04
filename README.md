@@ -11,6 +11,7 @@ The application opens a private Chrome window for authentication. You can sign i
 - Solutions organized into rank folders such as `3-kyu` and `6-kyu`
 - Automatic file extensions based on the solution language
 - Preservation of multiple submissions for the same kata and language
+- An automatically updated README with rank and language statistics
 - Safe Git commits and GitHub pushes without force-pushing
 - Clear errors for expired sessions, network failures, and unexpected HTML changes
 - Support for Windows through the included `run.bat` launcher
@@ -66,7 +67,8 @@ python scripts/codewars_sync.py
 3. The authenticated browser cookies are transferred to an in-memory HTTP session.
 4. The completed-solutions pages are downloaded and parsed with Beautiful Soup.
 5. Source files are grouped by kata rank and saved with a language-specific extension.
-6. The output directory is committed and pushed to the configured GitHub repository.
+6. The solutions README and its statistics tables are regenerated from the saved files.
+7. The output directory is committed and pushed to the configured GitHub repository.
 
 The official Codewars API exposes completed kata metadata but does not return solution source code. CodeWarsSyncer therefore reads the authenticated completed-solutions HTML pages. If Codewars changes that page structure, the scraper may need to be updated.
 
@@ -112,4 +114,3 @@ Confirm that the repository URL is correct, that your Git credentials allow writ
 ## Privacy
 
 Authentication takes place directly on Codewars in an incognito Chrome window. The application keeps session cookies only in memory for the duration of the synchronization and closes the browser after authentication. Never publish browser cookies, access tokens, or other credentials in a repository or issue report.
-
